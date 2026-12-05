@@ -1,0 +1,219 @@
+syntax = "proto3";
+
+package openmanet.group_key.v1;
+
+import "buf/validate/validate.proto";
+import "google/protobuf/timestamp.proto";
+
+// MacsecCipherSuite is the MACsec cipher a group uses. Every member must
+// run the same suite. Values map to wpa_supplicant's macsec_csindex.
+enum MacsecCipherSuite {
+  MACSEC_CIPHER_SUITE_UNSPECIFIED = 0;
+
+  // macsec_csindex=0.
+  MACSEC_CIPHER_SUITE_GCM_AES_128 = 1;
+
+  // macsec_csindex=1.
+  MACSEC_CIPHER_SUITE_GCM_AES_256 = 2;
+}
+
+// GroupKeyMaterial is one group's shared secret plus the settings every
+// member must agree on. It is the only message that carries the CAK.
+message GroupKeyMaterial {
+  // Display name shown in the UI. Printable ASCII.
+  string name = 1 [(buf.validate.field).string = {
+    min_len: 1
+    max_len: 32
+    pattern: "^[\\x20-\\x7e]+$"
+  }];
+
+  // 1-based group number, shared by every member. It is used as
+  // macsec_port, in the bridge name br-grpN and to pick the subnet.
+  uint32 group_number = 2 [(buf.validate.field).uint32 = {
+    gte: 1
+    lte: 8
+  }];
+
+  // CAK name: 16 bytes from the kernel RNG. Not secret; MKA sends it in
+  // the clear in every MKPDU.
+  bytes ckn = 3 [(buf.validate.field).bytes.len = 16];
+
+  // Connectivity association key: 32 bytes from the kernel RNG. Secret:
+  // never logged, and returned only by ExportGroupKey. (debug_redact is
+  // not set: the pinned wellknowntypes v21.12 descriptor lacks it.)
+  bytes cak = 4 [(buf.validate.field).bytes.len = 32];
+
+  MacsecCipherSuite cipher_suite = 5 [(buf.validate.field).enum = {
+    defined_only: true
+    not_in: [0]
+  }];
+
+  // When the key was generated, by the generating radio's clock. Display
+  // only: radios without a time source may be wrong.
+  google.protobuf.Timestamp created_at = 6;
+}
+
+// GroupKeyPayload is the content of a "share group key" QR code:
+// serialized as binary protobuf, base64url-encoded without padding and
+// prefixed with "OPENMANETGK1:". The prefix is the format version. It is
+// never embedded in MeshJoinPayload.
+message GroupKeyPayload {
+  // Hostname of the node that exported the code. Display only.
+  string source_hostname = 1 [(buf.validate.field).string.max_len = 63];
+
+  GroupKeyMaterial group = 2 [(buf.validate.field).required = true];
+}
+
+// GroupKeyState is the coarse state of one group on this node.
+enum GroupKeyState {
+  GROUP_KEY_STATE_UNSPECIFIED = 0;
+
+  // Stored but not enabled; no supplicant runs.
+  GROUP_KEY_STATE_DISABLED = 1;
+
+  // Supplicant started; MKA has not finished its first exchange.
+  GROUP_KEY_STATE_STARTING = 2;
+
+  // MKA runs but no other member is live.
+  GROUP_KEY_STATE_NO_PEERS = 3;
+
+  // A SAK is installed and at least one peer is live.
+  GROUP_KEY_STATE_SECURED = 4;
+
+  // The supplicant exited or could not start; detail says why.
+  GROUP_KEY_STATE_FAILED = 5;
+}
+
+// GroupKeyStatus is the live MKA view of one group on this node.
+message GroupKeyStatus {
+  GroupKeyState state = 1;
+
+  // Live peers: the number of receive secure channels on the MACsec
+  // device, as `ip macsec show` lists them.
+  uint32 peer_count = 2;
+
+  // Whether this node is the elected key server.
+  bool is_key_server = 3;
+
+  // MAC part of the key server's SCI. Empty when unknown or when this
+  // node is the key server.
+  string key_server_mac = 4;
+
+  // MACsec net device name.
+  string interface_name = 5;
+
+  // Group bridge, br-grpN.
+  string bridge_name = 6;
+
+  // Human-readable reason, set when state is FAILED.
+  string detail = 7;
+}
+
+// GroupKey describes one stored group without its secret.
+message GroupKey {
+  string name = 1;
+
+  uint32 group_number = 2;
+
+  bytes ckn = 3;
+
+  // First 8 lowercase hex characters of
+  // SHA-256("openmanet-gk-fp:" || CAK). Two operators compare it to
+  // confirm they hold the same key without showing the key.
+  string key_fingerprint = 4;
+
+  MacsecCipherSuite cipher_suite = 5;
+
+  google.protobuf.Timestamp created_at = 6;
+
+  bool enabled = 7;
+
+  GroupKeyStatus status = 8;
+}
+
+// GenerateGroupKeyRequest creates a new group on this node.
+message GenerateGroupKeyRequest {
+  string name = 1 [(buf.validate.field).string = {
+    min_len: 1
+    max_len: 32
+    pattern: "^[\\x20-\\x7e]+$"
+  }];
+
+  uint32 group_number = 2 [(buf.validate.field).uint32 = {
+    gte: 1
+    lte: 8
+  }];
+
+  // UNSPECIFIED selects the node's default suite.
+  MacsecCipherSuite cipher_suite = 3 [(buf.validate.field).enum.defined_only = true];
+
+  // Start the group immediately after storing it.
+  bool enable = 4;
+}
+
+message GenerateGroupKeyResponse {
+  GroupKey group = 1;
+}
+
+message ListGroupKeysResponse {
+  // Sorted by group_number.
+  repeated GroupKey groups = 1;
+}
+
+message ExportGroupKeyRequest {
+  uint32 group_number = 1 [(buf.validate.field).uint32 = {
+    gte: 1
+    lte: 8
+  }];
+}
+
+// ExportGroupKeyResponse carries the payload three ways, like
+// GetMeshJoinQRResponse: decoded, as the exact QR text, and as SVG.
+message ExportGroupKeyResponse {
+  GroupKeyPayload payload = 1;
+
+  // Exact QR content: "OPENMANETGK1:" + base64url(payload).
+  string payload_text = 2;
+
+  // The QR code as an SVG document: viewBox only (CSS sizes it),
+  // fill="currentColor", 4-module quiet zone included.
+  string svg = 3;
+}
+
+// ApplyGroupKeyRequest stores the group in a scanned payload.
+message ApplyGroupKeyRequest {
+  GroupKeyPayload payload = 1 [(buf.validate.field).required = true];
+
+  // Start the group after storing it. False never stops a running group.
+  bool enable = 2;
+
+  // Replace a stored group with the same group_number but a different
+  // CKN (rotation). Without it that case is CodeFailedPrecondition.
+  bool replace_existing = 3;
+}
+
+message ApplyGroupKeyResponse {
+  GroupKey group = 1;
+}
+
+message SetGroupKeyEnabledRequest {
+  uint32 group_number = 1 [(buf.validate.field).uint32 = {
+    gte: 1
+    lte: 8
+  }];
+
+  bool enabled = 2;
+}
+
+message SetGroupKeyEnabledResponse {
+  GroupKey group = 1;
+}
+
+message DeleteGroupKeyRequest {
+  uint32 group_number = 1 [(buf.validate.field).uint32 = {
+    gte: 1
+    lte: 8
+  }];
+}
+
+message DeleteGroupKeyResponse {}

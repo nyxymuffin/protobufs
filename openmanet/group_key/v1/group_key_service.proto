@@ -1,0 +1,46 @@
+syntax = "proto3";
+
+package openmanet.group_key.v1;
+
+import "google/protobuf/empty.proto";
+import "openmanet/group_key/v1/group_key.proto";
+
+// GroupKeyService creates, shares and applies MACsec group keys. Every
+// RPC requires a session; the auth middleware does not exempt them.
+// Only ExportGroupKey returns key material.
+service GroupKeyService {
+  // GenerateGroupKey creates a new group from the kernel RNG and stores
+  // it. CodeAlreadyExists when group_number is in use on this node.
+  rpc GenerateGroupKey(GenerateGroupKeyRequest) returns (GenerateGroupKeyResponse);
+
+  // ListGroupKeys returns every stored group with live status and no
+  // secrets.
+  rpc ListGroupKeys(google.protobuf.Empty) returns (ListGroupKeysResponse);
+
+  // ExportGroupKey renders one group as a QR code and text.
+  // CodeNotFound when group_number is not stored.
+  rpc ExportGroupKey(ExportGroupKeyRequest) returns (ExportGroupKeyResponse);
+
+  // ApplyGroupKey stores the group in a scanned payload. Checks run in
+  // order, first match wins:
+  //   1. CKN stored under another group_number: CodeAlreadyExists.
+  //   2. Same CKN at group_number, different CAK or cipher_suite:
+  //      CodeInvalidArgument, whatever replace_existing says.
+  //   3. Same CKN, CAK and cipher_suite: no key change; starts the group
+  //      when enable is set.
+  //   4. Different CKN at group_number without replace_existing:
+  //      CodeFailedPrecondition.
+  //   5. Different CKN with replace_existing: the old group is stopped
+  //      and erased; the new one starts if enable is set or the old one
+  //      was running.
+  //   6. Nothing at group_number: stored, started if enable is set.
+  rpc ApplyGroupKey(ApplyGroupKeyRequest) returns (ApplyGroupKeyResponse);
+
+  // SetGroupKeyEnabled starts or stops the group on this node.
+  // CodeNotFound when group_number is not stored.
+  rpc SetGroupKeyEnabled(SetGroupKeyEnabledRequest) returns (SetGroupKeyEnabledResponse);
+
+  // DeleteGroupKey stops the group and erases its key from this node.
+  // CodeNotFound when group_number is not stored.
+  rpc DeleteGroupKey(DeleteGroupKeyRequest) returns (DeleteGroupKeyResponse);
+}
