@@ -1,0 +1,157 @@
+syntax = "proto3";
+
+package openmanet.timesync.v1;
+
+import "google/protobuf/duration.proto";
+import "google/protobuf/timestamp.proto";
+
+// TimeSyncRole is what a node contributes to mesh time.
+enum TimeSyncRole {
+  // TIME_SYNC_ROLE_UNSPECIFIED means the role is not known, for example
+  // before the first reconcile or when time sync is disabled.
+  TIME_SYNC_ROLE_UNSPECIFIED = 0;
+
+  // TIME_SYNC_ROLE_CLIENT follows mesh broadcasts and serves time to EUDs.
+  TIME_SYNC_ROLE_CLIENT = 1;
+
+  // TIME_SYNC_ROLE_GPS disciplines its clock from the local GPS receiver
+  // and broadcasts authenticated NTP to the mesh.
+  TIME_SYNC_ROLE_GPS = 2;
+}
+
+// TimeSource is where the node's clock currently takes its time from.
+enum TimeSource {
+  // TIME_SOURCE_UNSPECIFIED means ntpd could not be queried.
+  TIME_SOURCE_UNSPECIFIED = 0;
+
+  // TIME_SOURCE_NONE means ntpd runs but is not synchronized yet.
+  TIME_SOURCE_NONE = 1;
+
+  // TIME_SOURCE_GPS is the local receiver's NMEA time.
+  TIME_SOURCE_GPS = 2;
+
+  // TIME_SOURCE_PPS is the local receiver's pulse-per-second signal.
+  TIME_SOURCE_PPS = 3;
+
+  // TIME_SOURCE_MESH is an authenticated broadcast from another node,
+  // named in source_address.
+  TIME_SOURCE_MESH = 4;
+
+  // TIME_SOURCE_ORPHAN means no synchronized source exists: ntpd runs in
+  // orphan mode at stratum 10 or above. Nodes agree with each other but
+  // not necessarily with real time, so this is not "synchronized".
+  TIME_SOURCE_ORPHAN = 5;
+}
+
+// TimeSourceSelection is ntpd's verdict on one association, the tally
+// character ntpq prints in front of it.
+enum TimeSourceSelection {
+  // TIME_SOURCE_SELECTION_UNSPECIFIED is not used by ntpd.
+  TIME_SOURCE_SELECTION_UNSPECIFIED = 0;
+
+  // TIME_SOURCE_SELECTION_REJECT ( ) is discarded as unreachable or invalid.
+  TIME_SOURCE_SELECTION_REJECT = 1;
+
+  // TIME_SOURCE_SELECTION_FALSETICK (x) disagrees with the majority.
+  TIME_SOURCE_SELECTION_FALSETICK = 2;
+
+  // TIME_SOURCE_SELECTION_EXCESS (.) is beyond the candidate limit.
+  TIME_SOURCE_SELECTION_EXCESS = 3;
+
+  // TIME_SOURCE_SELECTION_OUTLIER (-) was discarded by clustering.
+  TIME_SOURCE_SELECTION_OUTLIER = 4;
+
+  // TIME_SOURCE_SELECTION_CANDIDATE (+) is combined into the time.
+  TIME_SOURCE_SELECTION_CANDIDATE = 5;
+
+  // TIME_SOURCE_SELECTION_BACKUP (#) is a good source held in reserve.
+  TIME_SOURCE_SELECTION_BACKUP = 6;
+
+  // TIME_SOURCE_SELECTION_SYSTEM_PEER (*) is the source in use.
+  TIME_SOURCE_SELECTION_SYSTEM_PEER = 7;
+
+  // TIME_SOURCE_SELECTION_PPS_PEER (o) is the PPS source in use.
+  TIME_SOURCE_SELECTION_PPS_PEER = 8;
+}
+
+// TimeSourcePeer is one ntpd association: a refclock, a mesh broadcaster,
+// or the node's own broadcast listener.
+message TimeSourcePeer {
+  // address is the source address: a node's mesh IP, or a refclock
+  // pseudo-address such as 127.127.28.1 for the gpsd PPS refclock.
+  string address = 1;
+
+  // reference_id is the source's own reference: "PPS", "GPS", the address
+  // of the node it follows, or a status code such as "INIT".
+  string reference_id = 2;
+
+  // stratum is the source's stratum (0 for a refclock, 16 for unsynced).
+  uint32 stratum = 3;
+
+  // reach is the 8-bit register of the last eight polls, newest in bit 0.
+  uint32 reach = 4;
+
+  // offset is this source's clock offset relative to the node.
+  google.protobuf.Duration offset = 5;
+
+  // jitter is the dispersion of this source's recent samples.
+  google.protobuf.Duration jitter = 6;
+
+  // selection is ntpd's verdict on the source.
+  TimeSourceSelection selection = 7;
+
+  // authenticated is true when the last packet carried a valid key.
+  bool authenticated = 8;
+}
+
+// TimeSyncStatus is the node's mesh time state.
+message TimeSyncStatus {
+  // enabled is false when openmanetd does not manage ntpd
+  // (timesync.enable is off); the other fields are then empty.
+  bool enabled = 1;
+
+  // role is what the node contributes to mesh time.
+  TimeSyncRole role = 2;
+
+  // pps is true when a GPS node also has a kernel PPS source.
+  bool pps = 3;
+
+  // broadcasting is true when the node sends mesh time broadcasts.
+  bool broadcasting = 4;
+
+  // config_error is the manager's last error, empty when the ntpd
+  // configuration is in place. "mesh not configured" errors are expected
+  // before the setup wizard has run.
+  string config_error = 5;
+
+  // config_applied is when the manager last checked the configuration.
+  google.protobuf.Timestamp config_applied = 6;
+
+  // ntpd_reachable is false when ntpd did not answer the status query.
+  bool ntpd_reachable = 7;
+
+  // synchronized is true when ntpd's leap indicator says synchronized and
+  // the source is not orphan mode.
+  bool synchronized = 8;
+
+  // source is where the time comes from.
+  TimeSource source = 9;
+
+  // source_address is the broadcasting node's mesh IP for TIME_SOURCE_MESH.
+  string source_address = 10;
+
+  // stratum is the node's stratum (16 when unsynchronized).
+  uint32 stratum = 11;
+
+  // offset is the node's last measured offset from its source.
+  google.protobuf.Duration offset = 12;
+
+  // jitter is ntpd's system jitter.
+  google.protobuf.Duration jitter = 13;
+
+  // root_dispersion bounds the node's error relative to the primary source.
+  google.protobuf.Duration root_dispersion = 14;
+
+  // peers are ntpd's associations, at most 16.
+  repeated TimeSourcePeer peers = 15;
+}
