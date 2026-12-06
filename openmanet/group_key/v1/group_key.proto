@@ -20,18 +20,17 @@ enum MacsecCipherSuite {
 // GroupKeyMaterial is one group's shared secret plus the settings every
 // member must agree on. It is the only message that carries the CAK.
 message GroupKeyMaterial {
-  // Display name shown in the UI. Printable ASCII.
+  // removed: group_number. The group's identity now derives from name.
+  reserved 2;
+  reserved "group_number";
+
+  // Group name, printable ASCII, compared byte for byte. Every member
+  // derives the group ID, VLAN, MACsec port and subnet from it (see
+  // GroupKey), so it travels in the payload and cannot be edited.
   string name = 1 [(buf.validate.field).string = {
     min_len: 1
     max_len: 32
     pattern: "^[\\x20-\\x7e]+$"
-  }];
-
-  // 1-based group number, shared by every member. It is used as
-  // macsec_port, in the bridge name br-grpN and to pick the subnet.
-  uint32 group_number = 2 [(buf.validate.field).uint32 = {
-    gte: 1
-    lte: 8
   }];
 
   // CAK name: 16 bytes from the kernel RNG. Not secret; MKA sends it in
@@ -55,7 +54,8 @@ message GroupKeyMaterial {
 
 // GroupKeyPayload is the content of a "share group key" QR code:
 // serialized as binary protobuf, base64url-encoded without padding and
-// prefixed with "OPENMANETGK1:". The prefix is the format version. It is
+// prefixed with "OPENMANETGK2:". The prefix is the format version;
+// GK1 codes (with group numbers) are rejected. It is
 // never embedded in MeshJoinPayload.
 message GroupKeyPayload {
   // Hostname of the node that exported the code. Display only.
@@ -102,18 +102,20 @@ message GroupKeyStatus {
   // MACsec net device name.
   string interface_name = 5;
 
-  // Group bridge, br-grpN.
+  // Group bridge.
   string bridge_name = 6;
 
   // Human-readable reason, set when state is FAILED.
   string detail = 7;
 }
 
-// GroupKey describes one stored group without its secret.
+// GroupKey describes the stored group without its secret.
 message GroupKey {
-  string name = 1;
+  // removed: group_number.
+  reserved 2;
+  reserved "group_number";
 
-  uint32 group_number = 2;
+  string name = 1;
 
   bytes ckn = 3;
 
@@ -129,19 +131,29 @@ message GroupKey {
   bool enabled = 7;
 
   GroupKeyStatus status = 8;
+
+  // Short group ID shown next to the name: the first 4 uppercase hex
+  // characters of SHA-256("openmanet-group-id:" || name). Two groups
+  // with the same name share it; their keys still keep them apart.
+  string group_id = 9;
+
+  // 802.1Q VLAN on bat0 that carries the group, derived from name.
+  uint32 vlan_id = 10;
+
+  // The group's IPv4 subnet in CIDR form, derived from name.
+  string subnet = 11;
 }
 
 // GenerateGroupKeyRequest creates a new group on this node.
 message GenerateGroupKeyRequest {
+  // removed: group_number.
+  reserved 2;
+  reserved "group_number";
+
   string name = 1 [(buf.validate.field).string = {
     min_len: 1
     max_len: 32
     pattern: "^[\\x20-\\x7e]+$"
-  }];
-
-  uint32 group_number = 2 [(buf.validate.field).uint32 = {
-    gte: 1
-    lte: 8
   }];
 
   // UNSPECIFIED selects the node's default suite.
@@ -149,22 +161,19 @@ message GenerateGroupKeyRequest {
 
   // Start the group immediately after storing it.
   bool enable = 4;
+
+  // Replace the group this node already holds. Without it, generating
+  // while a group is stored is CodeFailedPrecondition.
+  bool replace_existing = 5;
 }
 
 message GenerateGroupKeyResponse {
   GroupKey group = 1;
 }
 
-message ListGroupKeysResponse {
-  // Sorted by group_number.
-  repeated GroupKey groups = 1;
-}
-
-message ExportGroupKeyRequest {
-  uint32 group_number = 1 [(buf.validate.field).uint32 = {
-    gte: 1
-    lte: 8
-  }];
+message GetGroupKeyResponse {
+  // Unset when this node holds no group.
+  GroupKey group = 1;
 }
 
 // ExportGroupKeyResponse carries the payload three ways, like
@@ -172,7 +181,7 @@ message ExportGroupKeyRequest {
 message ExportGroupKeyResponse {
   GroupKeyPayload payload = 1;
 
-  // Exact QR content: "OPENMANETGK1:" + base64url(payload).
+  // Exact QR content: "OPENMANETGK2:" + base64url(payload).
   string payload_text = 2;
 
   // The QR code as an SVG document: viewBox only (CSS sizes it),
@@ -187,8 +196,8 @@ message ApplyGroupKeyRequest {
   // Start the group after storing it. False never stops a running group.
   bool enable = 2;
 
-  // Replace a stored group with the same group_number but a different
-  // CKN (rotation). Without it that case is CodeFailedPrecondition.
+  // Replace the group this node holds when the payload is a different
+  // group (another CKN). Without it that case is CodeFailedPrecondition.
   bool replace_existing = 3;
 }
 
@@ -197,23 +206,15 @@ message ApplyGroupKeyResponse {
 }
 
 message SetGroupKeyEnabledRequest {
-  uint32 group_number = 1 [(buf.validate.field).uint32 = {
-    gte: 1
-    lte: 8
-  }];
+  // removed: group_number.
+  reserved 1;
+  reserved "group_number";
 
   bool enabled = 2;
 }
 
 message SetGroupKeyEnabledResponse {
   GroupKey group = 1;
-}
-
-message DeleteGroupKeyRequest {
-  uint32 group_number = 1 [(buf.validate.field).uint32 = {
-    gte: 1
-    lte: 8
-  }];
 }
 
 message DeleteGroupKeyResponse {}
