@@ -1,0 +1,27 @@
+syntax = "proto3";
+
+package openmanet.timesync.v1;
+
+import "openmanet/timesync/v1/timesync.proto";
+
+// TimeSyncService reports the node's mesh time state: whether its clock is
+// synchronized, from where (GPS, PPS, another node's mesh broadcast, or
+// orphan mode), and ntpd's view of each source.
+service TimeSyncService {
+  // GetTimeSyncStatus returns the time sync manager's state together with a
+  // live query of ntpd on the node.
+  //
+  // When time sync is disabled the response has enabled=false and nothing
+  // else. When ntpd does not answer, ntpd_reachable is false and the ntpd
+  // fields are empty; this is not an error.
+  rpc GetTimeSyncStatus(GetTimeSyncStatusRequest) returns (GetTimeSyncStatusResponse);
+}
+
+// GetTimeSyncStatusRequest has no fields yet.
+message GetTimeSyncStatusRequest {}
+
+// GetTimeSyncStatusResponse carries the node's time sync status.
+message GetTimeSyncStatusResponse {
+  // status is the node's mesh time state.
+  TimeSyncStatus status = 1;
+}
