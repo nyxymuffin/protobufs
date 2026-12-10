@@ -1,0 +1,268 @@
+syntax = "proto3";
+
+package openmanet.mind.v1;
+
+import "buf/validate/validate.proto";
+
+// MIND replaces ALFRED. Every exchange is one
+// unicast request and one reply between two nodes, carried by batman-adv as
+// an ordinary client frame on EtherType 0x88B5. A frame is a fixed 40-byte
+// header in clear followed by one of the bodies below, serialized with
+// MarshalVT. Group-scope bodies are sealed with XChaCha20-Poly1305 under the
+// group key; mesh-scope bodies travel as is (SAE protects every mesh hop).
+//
+// Every MAC is a 6-byte bytes field and every IPv4 address a 4-byte one, in
+// network byte order. A body is at most 1,344 bytes.
+
+// MessageType is the header's message type byte (offset 15).
+enum MessageType {
+  MESSAGE_TYPE_UNSPECIFIED = 0;
+  // Group scope (mesh scope for nodes with no group). Answered by
+  // GATEWAY_RESPONSE or GROUP_MISMATCH.
+  MESSAGE_TYPE_GATEWAY_REQUEST = 1;
+  MESSAGE_TYPE_GATEWAY_RESPONSE = 2;
+  // Group scope (mesh scope for nodes with no group). Answered by
+  // NODE_RESPONSE or GROUP_MISMATCH.
+  MESSAGE_TYPE_NODE_REQUEST = 3;
+  MESSAGE_TYPE_NODE_RESPONSE = 4;
+  // Mesh scope. Answered by CLAIM_ACK.
+  MESSAGE_TYPE_CLAIM = 7;
+  MESSAGE_TYPE_CLAIM_ACK = 8;
+  // Mesh scope. The reply to a group-scope request for another group.
+  MESSAGE_TYPE_GROUP_MISMATCH = 9;
+  // Mesh scope. Answered by LINK_RESPONSE.
+  MESSAGE_TYPE_LINK_REQUEST = 10;
+  MESSAGE_TYPE_LINK_RESPONSE = 11;
+  // Mesh scope. Not answered; the claimant re-claims.
+  MESSAGE_TYPE_CLAIM_NOTICE = 12;
+
+  // The emulator's unused NEIGH_REQ / NEIGH_RESP. Never reused.
+  reserved 5, 6;
+}
+
+// KeyScope is the header's key scope byte (offset 16).
+enum KeyScope {
+  KEY_SCOPE_UNSPECIFIED = 0;
+  // Body in clear; SAE on every mesh hop, WireGuard on BLOS hops.
+  KEY_SCOPE_MESH = 1;
+  // Body sealed with XChaCha20-Poly1305 under the group key.
+  KEY_SCOPE_GROUP = 2;
+}
+
+// SlotSpace names an address slot space.
+enum SlotSpace {
+  SLOT_SPACE_UNSPECIFIED = 0;
+  // Gateway slots G0-G127: addresses .0.1-.0.128 of the mesh /16.
+  SLOT_SPACE_GATEWAY = 1;
+  // Node slots 0-3555: addresses .1.1-.14.254 of the mesh /16.
+  SLOT_SPACE_NODE = 2;
+}
+
+// Algorithm is the node's batman-adv routing algorithm.
+enum Algorithm {
+  ALGORITHM_UNSPECIFIED = 0;
+  ALGORITHM_BATMAN_IV = 1;
+  ALGORITHM_BATMAN_V = 2;
+}
+
+// ClaimStatus is a rendezvous node's answer to a claim.
+enum ClaimStatus {
+  CLAIM_STATUS_UNSPECIFIED = 0;
+  // The claimant holds the slot.
+  CLAIM_STATUS_OK = 1;
+  // Another claimant holds the slot; winner_mac names it.
+  CLAIM_STATUS_CONFLICT = 2;
+}
+
+// Slot is an address slot in one slot space.
+message Slot {
+  option (buf.validate.message).cel = {
+    id: "slot.number_in_space"
+    message: "slot number must be below 128 for gateway slots and below 3556 for node slots"
+    expression: "this.space == 1 ? this.number < 128u : this.number < 3556u"
+  };
+
+  SlotSpace space = 1 [(buf.validate.field).enum = {
+    defined_only: true
+    not_in: [0]
+  }];
+
+  uint32 number = 2;
+}
+
+// Interface is one of a node's network interfaces, so the UI can join a
+// node's other MACs to it.
+message Interface {
+  bytes mac = 1 [(buf.validate.field).bytes.len = 6];
+  // Kernel interface name (IFNAMSIZ - 1).
+  string name = 2 [(buf.validate.field).string = {
+    min_len: 1
+    max_len: 15
+  }];
+}
+
+// Position is a node's GNSS fix.
+message Position {
+  double latitude = 1 [(buf.validate.field).double = {
+    gte: -90
+    lte: 90
+  }];
+  double longitude = 2 [(buf.validate.field).double = {
+    gte: -180
+    lte: 180
+  }];
+  // Metres above mean sea level.
+  double altitude = 3 [(buf.validate.field).double.finite = true];
+}
+
+// Neighbor is one row of a node's batman-adv neighbour table.
+message Neighbor {
+  bytes mac = 1 [(buf.validate.field).bytes.len = 6];
+  string interface = 2 [(buf.validate.field).string.max_len = 15];
+  // BATMAN_V link throughput; 0 under BATMAN_IV.
+  uint32 throughput_kbps = 3;
+  // BATMAN_IV transmit quality; 0 under BATMAN_V.
+  uint32 tq = 4 [(buf.validate.field).uint32.lte = 255];
+  uint32 last_seen_ms = 5;
+  // The link runs over a BLOS interface.
+  bool blos = 6;
+}
+
+// LinkNeighbor is one neighbour edge in a LinkResponse.
+message LinkNeighbor {
+  bytes mac = 1 [(buf.validate.field).bytes.len = 6];
+  string interface = 2 [(buf.validate.field).string.max_len = 15];
+  // BATMAN_V link throughput; 0 under BATMAN_IV.
+  uint32 throughput_kbps = 3;
+  // BATMAN_IV transmit quality; 0 under BATMAN_V.
+  uint32 tq = 4 [(buf.validate.field).uint32.lte = 255];
+}
+
+// BlosOriginator is an originator row reached over a BLOS interface.
+message BlosOriginator {
+  bytes originator = 1 [(buf.validate.field).bytes.len = 6];
+  bytes next_hop = 2 [(buf.validate.field).bytes.len = 6];
+  string interface = 3 [(buf.validate.field).string.max_len = 15];
+}
+
+// GatewayRequest asks a gateway for its address and DNS servers.
+message GatewayRequest {}
+
+// GatewayResponse is a gateway's answer: the client points its default
+// route at ipv4 and uses dns_servers.
+message GatewayResponse {
+  string hostname = 1 [(buf.validate.field).string.max_len = 63];
+  bytes ipv4 = 2 [(buf.validate.field).bytes.len = 4];
+  repeated bytes dns_servers = 3 [(buf.validate.field).repeated = {
+    max_items: 2
+    items: {
+      bytes: {len: 4}
+    }
+  }];
+  uint32 config_version = 4;
+}
+
+// NodeRequest asks a node for its node information.
+message NodeRequest {}
+
+// NodeResponse is a node's information for the mesh pages. Neighbours are
+// listed by throughput until the body is full; the rest are counted in
+// neighbors_omitted.
+message NodeResponse {
+  string hostname = 1 [(buf.validate.field).string.max_len = 63];
+  bytes ipv4 = 2 [(buf.validate.field).bytes = {len: 4}];
+  // The slot the node holds; absent when it holds none.
+  Slot slot = 3;
+  repeated Interface interfaces = 4 [(buf.validate.field).repeated.max_items = 8];
+  // Absent when the node has no fix.
+  Position position = 5;
+  Algorithm algorithm = 6 [(buf.validate.field).enum.defined_only = true];
+  repeated Neighbor neighbors = 7 [(buf.validate.field).repeated.max_items = 64];
+  uint32 neighbors_omitted = 8;
+  uint32 config_version = 9;
+}
+
+// LinkRequest asks a node for its links. Every mesh member answers it.
+message LinkRequest {}
+
+// LinkResponse carries a node's neighbour edges, its originator rows over
+// BLOS interfaces and the slot it holds. Rows that do not fit are counted
+// in omitted.
+message LinkResponse {
+  // The slot the node holds; absent when it holds none.
+  Slot slot = 1;
+  repeated LinkNeighbor neighbors = 2 [(buf.validate.field).repeated.max_items = 64];
+  repeated BlosOriginator blos_originators = 3 [(buf.validate.field).repeated.max_items = 64];
+  uint32 omitted = 4;
+}
+
+// GroupMismatch answers a group-scope request for a group the responder is
+// not in. The requester stops asking that node for 600 s.
+message GroupMismatch {}
+
+// Claim asks a rendezvous node to record the sender as a claimant of a
+// slot. The claimant's MAC is the frame's source MAC and its boot ID is in
+// the frame header; the body does not repeat them.
+message Claim {
+  option (buf.validate.message).cel = {
+    id: "claim.slot_in_space"
+    message: "slot must be below 128 for gateway slots and below 3556 for node slots"
+    expression: "this.space == 1 ? this.slot < 128u : this.slot < 3556u"
+  };
+
+  SlotSpace space = 1 [(buf.validate.field).enum = {
+    defined_only: true
+    not_in: [0]
+  }];
+  uint32 slot = 2;
+  // The address the slot maps to; a rendezvous node drops a claim whose
+  // address is not that one.
+  bytes ipv4 = 3 [(buf.validate.field).bytes.len = 4];
+  // The address is applied in UCI and the node has run on it.
+  bool established = 4;
+  // Rises with each claim within one boot.
+  uint64 counter = 5;
+}
+
+// ClaimAck is a rendezvous node's answer to a claim.
+message ClaimAck {
+  option (buf.validate.message).cel = {
+    id: "claim_ack.winner_on_conflict"
+    message: "winner_mac is required on conflict and must be empty otherwise"
+    expression: "this.status == 2 ? size(this.winner_mac) == 6 : size(this.winner_mac) == 0"
+  };
+  option (buf.validate.message).cel = {
+    id: "claim_ack.slot_in_space"
+    message: "slot must be below 128 for gateway slots and below 3556 for node slots"
+    expression: "this.space == 1 ? this.slot < 128u : this.slot < 3556u"
+  };
+
+  ClaimStatus status = 1 [(buf.validate.field).enum = {
+    defined_only: true
+    not_in: [0]
+  }];
+  SlotSpace space = 2 [(buf.validate.field).enum = {
+    defined_only: true
+    not_in: [0]
+  }];
+  uint32 slot = 3;
+  // The claimant that holds the slot; set only on conflict.
+  bytes winner_mac = 4;
+}
+
+// ClaimNotice tells a claimant that a newer claim took its slot. It only
+// makes the claimant re-claim at once.
+message ClaimNotice {
+  option (buf.validate.message).cel = {
+    id: "claim_notice.slot_in_space"
+    message: "slot must be below 128 for gateway slots and below 3556 for node slots"
+    expression: "this.space == 1 ? this.slot < 128u : this.slot < 3556u"
+  };
+
+  SlotSpace space = 1 [(buf.validate.field).enum = {
+    defined_only: true
+    not_in: [0]
+  }];
+  uint32 slot = 2;
+  bytes winner_mac = 3 [(buf.validate.field).bytes.len = 6];
+}
