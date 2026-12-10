@@ -102,3 +102,118 @@ message UpdateLinkAlertsConfigResponse {
   // The link alerts configuration after the update.
   LinkAlertsConfig config = 1;
 }
+
+// FNEConfig is the gateway's link to a DVM FNE (comms.fne).
+message FNEConfig {
+  // Whether this node is the mesh's FNE gateway. Enable on one node only.
+  bool enable = 1;
+
+  // FNE address as host:port.
+  string address = 2 [(buf.validate.field).string.max_len = 255];
+
+  // Peer ID the FNE knows this gateway by.
+  uint32 peer_id = 3;
+
+  // Identity (name) reported to the FNE.
+  string identity = 4 [(buf.validate.field).string.max_len = 32];
+
+  // Bridged talk groups: mesh talk group number to P25 talk group ID.
+  map<uint32, uint32> talk_groups = 5 [(buf.validate.field).map = {
+    max_pairs: 64
+    keys: {
+      uint32: {
+        gte: 1
+        lte: 64
+      }
+    }
+    values: {
+      uint32: {
+        gte: 1
+        lte: 16777215
+      }
+    }
+  }];
+
+  // Read-only: the FNE password is set. Ignored in updates.
+  bool password_set = 6;
+
+  // Read-only: a link preshared key is set (the link is encrypted, for use
+  // over the open internet). Ignored in updates.
+  bool preshared_key_set = 7;
+}
+
+// P25Config is the node's P25 radio ID and FNE gateway settings.
+message P25Config {
+  // This node's 24-bit P25 radio ID, sent with its voice; 0 = none.
+  uint32 radio_id = 1 [(buf.validate.field).uint32.lte = 16777215];
+
+  // The FNE gateway settings.
+  FNEConfig fne = 2;
+
+  // Read-only: the talk group key file (comms.encryption.keyFile).
+  string key_file = 3;
+
+  // Read-only: the key file exists.
+  bool key_file_present = 4;
+}
+
+// GetP25ConfigRequest requests the radio ID and FNE gateway settings.
+message GetP25ConfigRequest {}
+
+// GetP25ConfigResponse carries the radio ID and FNE gateway settings.
+message GetP25ConfigResponse {
+  // The current settings.
+  P25Config config = 1;
+}
+
+// UpdateP25ConfigRequest applies a partial update: only fields that are set
+// change. Secrets are write-only.
+message UpdateP25ConfigRequest {
+  // This node's 24-bit P25 radio ID; 0 = none.
+  optional uint32 radio_id = 1 [(buf.validate.field).uint32.lte = 16777215];
+
+  // When set, replaces the FNE settings (its read-only fields are ignored).
+  FNEConfig fne = 2;
+
+  // When set, replaces the FNE password; empty clears it.
+  optional string fne_password = 3 [(buf.validate.field).string.max_len = 256];
+
+  // When set, replaces the link preshared key (32 bytes); empty clears it
+  // and the link runs unencrypted (for use over a VPN).
+  optional bytes fne_preshared_key = 4 [(buf.validate.field).cel = {
+    id: "fne_preshared_key.len"
+    message: "must be empty or 32 bytes"
+    expression: "size(this) == 0 || size(this) == 32"
+  }];
+}
+
+// UpdateP25ConfigResponse carries the settings after the update.
+message UpdateP25ConfigResponse {
+  // The settings after the update.
+  P25Config config = 1;
+}
+
+// ImportKeyContainerRequest carries a .ekc key container and its password.
+message ImportKeyContainerRequest {
+  // The .ekc file as written by KFDtool or KFDEKC.
+  bytes container = 1 [(buf.validate.field).bytes = {
+    min_len: 4
+    max_len: 1048576
+  }];
+
+  // The container password. Used to unlock the container, never stored.
+  string password = 2 [(buf.validate.field).string = {
+    min_len: 1
+    max_len: 256
+  }];
+}
+
+// ImportKeyContainerResponse lists the keys loaded.
+message ImportKeyContainerResponse {
+  // Key IDs of the AES-256 traffic keys now on the node.
+  repeated uint32 key_ids = 1;
+
+  // Keys in the container that comms cannot use (not AES-256, or
+  // key-encryption keys).
+  uint32 skipped = 2;
+}
