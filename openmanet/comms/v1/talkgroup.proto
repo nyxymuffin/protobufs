@@ -25,6 +25,14 @@ message TalkGroupState {
 
   // Callsign last received from a remote peer on this talkgroup.
   string remote_callsign = 6;
+
+  // Whether this talkgroup carries P25 AES-256 encrypted voice. Encrypted
+  // talkgroups drop clear calls.
+  bool encrypted = 7;
+
+  // P25 key ID of the talkgroup's traffic key (1-65535); 0 when the
+  // talkgroup is clear. The key itself is never exposed.
+  uint32 key_id = 8;
 }
 
 // SetSendTalkGroupRequest enables or disables RTP transmission on the talkgroup
@@ -147,4 +155,22 @@ message TalkGroupEvent {
 // StreamTalkGroupEventsResponse wraps one event per stream message.
 message StreamTalkGroupEventsResponse {
   TalkGroupEvent event = 1;
+}
+
+// SetTalkGroupNameRequest names a talk group; an empty name clears it.
+message SetTalkGroupNameRequest {
+  // 1-based talk group number.
+  int32 talkgroup = 1 [(buf.validate.field).int32 = {
+    gte: 1
+    lte: 64
+  }];
+
+  // The name; surrounding spaces are trimmed. Empty clears it.
+  string name = 2 [(buf.validate.field).string.max_len = 24];
+}
+
+// SetTalkGroupNameResponse carries every talk group name after the change.
+message SetTalkGroupNameResponse {
+  // Talk group names by 1-based talk group number.
+  map<int32, string> talkgroup_names = 1;
 }
