@@ -37,6 +37,9 @@ message GetCommsStatusResponse {
   // the node with SetTalkGroupName, so every client shows the same names.
   // Talk groups without a name are absent.
   map<int32, string> talkgroup_names = 8;
+
+  // This node's 24-bit P25 radio ID (comms.radioId); 0 when unset.
+  uint32 radio_id = 9;
 }
 
 // LinkStatus is the mesh connectivity state as seen by this node.
