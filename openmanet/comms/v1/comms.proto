@@ -56,6 +56,9 @@ message StreamAudioRxResponse {
   // server predates this field or the receiving port has no talk group
   // mapping; consumers should treat 0 as channel 1 for compatibility.
   int32 talkgroup = 4;
+
+  // P25 radio ID of the talker; 0 when the sender included none.
+  uint32 radio_id = 5;
 }
 
 // StreamAudioTxResponse is returned when the client closes the TX stream.
