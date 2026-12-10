@@ -106,4 +106,8 @@ service CommsService {
   // talk group keys with its AES-256 traffic keys, then restarts comms if
   // it is running. The container password is not stored.
   rpc ImportKeyContainer(ImportKeyContainerRequest) returns (ImportKeyContainerResponse);
+
+  // Sets or clears a talk group's name, stored on the node and shown by
+  // every client.
+  rpc SetTalkGroupName(SetTalkGroupNameRequest) returns (SetTalkGroupNameResponse);
 }

@@ -32,6 +32,11 @@ message GetCommsStatusResponse {
   // Round-trip time to the comms peer group in milliseconds, measured from
   // RTCP SR/RR reports. Zero when no measurement is available.
   int32 round_trip_ms = 7;
+
+  // Operator names for talk groups, by 1-based talk group number. Set on
+  // the node with SetTalkGroupName, so every client shows the same names.
+  // Talk groups without a name are absent.
+  map<int32, string> talkgroup_names = 8;
 }
 
 // LinkStatus is the mesh connectivity state as seen by this node.

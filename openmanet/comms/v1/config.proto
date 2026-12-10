@@ -155,6 +155,35 @@ message P25Config {
 
   // Read-only: the key file exists.
   bool key_file_present = 4;
+
+  // Encrypted talk groups: talk group number to the key ID of its AES-256
+  // traffic key (comms.encryption.talkGroups). Absent talk groups are clear.
+  map<uint32, uint32> encrypted_talk_groups = 5;
+
+  // Read-only: key IDs in the key file, so a client can offer them. Empty
+  // when the key file is missing, unreadable or a .ekc container (its IDs
+  // are only known once it is unlocked at comms start).
+  repeated uint32 key_ids = 6;
+}
+
+// TalkGroupKeys maps talk group numbers to traffic key IDs.
+message TalkGroupKeys {
+  // Talk group number to key ID.
+  map<uint32, uint32> key_ids = 1 [(buf.validate.field).map = {
+    max_pairs: 64
+    keys: {
+      uint32: {
+        gte: 1
+        lte: 64
+      }
+    }
+    values: {
+      uint32: {
+        gte: 1
+        lte: 65535
+      }
+    }
+  }];
 }
 
 // GetP25ConfigRequest requests the radio ID and FNE gateway settings.
@@ -185,6 +214,10 @@ message UpdateP25ConfigRequest {
     message: "must be empty or 32 bytes"
     expression: "size(this) == 0 || size(this) == 32"
   }];
+
+  // When set, replaces the encrypted talk group map; an empty map makes
+  // every talk group clear.
+  TalkGroupKeys encrypted_talk_groups = 5;
 }
 
 // UpdateP25ConfigResponse carries the settings after the update.
