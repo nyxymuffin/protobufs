@@ -25,6 +25,14 @@ message TalkGroupState {
 
   // Callsign last received from a remote peer on this talkgroup.
   string remote_callsign = 6;
+
+  // Whether this talkgroup carries P25 AES-256 encrypted voice. Encrypted
+  // talkgroups drop clear calls.
+  bool encrypted = 7;
+
+  // P25 key ID of the talkgroup's traffic key (1-65535); 0 when the
+  // talkgroup is clear. The key itself is never exposed.
+  uint32 key_id = 8;
 }
 
 // SetSendTalkGroupRequest enables or disables RTP transmission on the talkgroup
