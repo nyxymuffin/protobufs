@@ -93,4 +93,21 @@ service CommsService {
 
   // Applies a partial link alerts update and persists it; never restarts comms.
   rpc UpdateLinkAlertsConfig(UpdateLinkAlertsConfigRequest) returns (UpdateLinkAlertsConfigResponse);
+
+  // Retrieves the radio ID and DVM FNE gateway settings. Secrets are never
+  // returned, only whether they are set.
+  rpc GetP25Config(GetP25ConfigRequest) returns (GetP25ConfigResponse);
+
+  // Applies a partial radio ID / FNE gateway update, persists it and
+  // restarts comms if it is running.
+  rpc UpdateP25Config(UpdateP25ConfigRequest) returns (UpdateP25ConfigResponse);
+
+  // Unlocks a KFDtool / KFDEKC .ekc key container and replaces the node's
+  // talk group keys with its AES-256 traffic keys, then restarts comms if
+  // it is running. The container password is not stored.
+  rpc ImportKeyContainer(ImportKeyContainerRequest) returns (ImportKeyContainerResponse);
+
+  // Sets or clears a talk group's name, stored on the node and shown by
+  // every client.
+  rpc SetTalkGroupName(SetTalkGroupNameRequest) returns (SetTalkGroupNameResponse);
 }
